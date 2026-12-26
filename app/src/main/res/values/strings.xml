@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NoShorts</string>
+    <string name="service_label">NoShorts — блок кнопки Shorts</string>
+    <string name="accessibility_service_description">Скрывает и блокирует кнопку YouTube Shorts в нижней панели навигации и автоматически закрывает экран Shorts. Работает полностью офлайн без доступа в интернет.</string>
+
+    <string name="title_main">NoShorts для YouTube</string>
+    <string name="subtitle_main">Официальный YouTube + Premium без кнопки Shorts</string>
+
+    <string name="status_active">Сервис активен</string>
+    <string name="status_inactive">Сервис выключен</string>
+    <string name="status_hint_active">Кнопка Shorts в YouTube заблокирована. Всё работает локально, без доступа в интернет.</string>
+    <string name="status_hint_inactive">Включите «NoShorts» в разделе «Спец. возможности» (Установленные приложения), чтобы заблокировать кнопку Shorts.</string>
+
+    <string name="btn_open_accessibility">Открыть Спец. возможности</string>
+    <string name="btn_open_youtube">Проверить в YouTube</string>
+
+    <string name="android13_title">Android 13+ (если пишет «Ограниченная настройка»)</string>
+    <string name="android13_hint">1. Сначала попробуйте включить сервис в Спец. возможностях (появится окно ограничения — нажмите ОК).\n2. Нажмите кнопку ниже → три точки ⋮ в правом верхнем углу → «Разрешить ограниченные настройки».\n3. Вернитесь в Спец. возможности и включите NoShorts.</string>
+    <string name="btn_open_app_info">Открыть «О приложении»</string>
+
+    <string name="section_blocking">Режимы блокировки</string>
+    <string name="toggle_overlay">Блокировать кнопку Shorts внизу (оверлей)</string>
+    <string name="toggle_auto_exit">Авто-выход из экрана Shorts</string>
+    <string name="toggle_haptic">Лёгкий виброотклик при нажатии на заглушку</string>
+
+    <string name="section_overlay_style">Внешний вид заглушки на кнопке</string>
+    <string name="style_solid">Скрыть кнопку (закрасить под панель)</string>
+    <string name="style_badge">Заглушка с иконкой блокировки</string>
+    <string name="style_invisible">Невидимый слой (кнопка не нажимается)</string>
+
+    <string name="section_stats">Статистика</string>
+    <string name="stat_taps">Заблокировано нажатий</string>
+    <string name="stat_opens">Закрыто экранов Shorts</string>
+    <string name="btn_reset_stats">Сбросить</string>
+    <string name="last_rect_value">Последняя позиция кнопки: %1$s</string>
+    <string name="last_rect_none">Откройте YouTube, чтобы определить позицию кнопки</string>
+
+    <string name="youtube_not_installed">Приложение YouTube не найдено</string>
+</resources>
