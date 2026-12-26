@@ -27,14 +27,37 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      - name: Decode release signing keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "ERROR: SIGNING_KEYSTORE_BASE64 secret is not configured." >&2
+            exit 1
+          fi
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/release.jks"
+
       - name: Run unit tests & assemble APKs
+        env:
+          SIGNING_STORE_FILE: ${{ runner.temp }}/release.jks
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew testDebugUnitTest assembleDebug assembleRelease
 
-      - name: Prepare APK files
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.jks"
+
+      - name: Prepare & verify signed APK files
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk dist/NoShorts-release.apk
           cp app/build/outputs/apk/debug/app-debug.apk dist/NoShorts-debug.apk
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs dist/NoShorts-release.apk | tee /tmp/apk_cert.txt
+          grep -q "CN=NoShorts" /tmp/apk_cert.txt
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
@@ -58,5 +81,5 @@ jobs:
           else
             gh release create "$TAG" dist/NoShorts-release.apk dist/NoShorts-debug.apk \
               --title "NoShorts ($TAG)" \
-              --notes "Автоматическая сборка APK. Скачайте \`NoShorts-release.apk\` (компактная сборка) или \`NoShorts-debug.apk\` прямо на телефон и установите."
+              --notes "Автоматическая сборка с постоянной release-подписью. Скачайте \`NoShorts-release.apk\` прямо на телефон и установите."
           fi
