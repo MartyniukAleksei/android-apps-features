@@ -21,6 +21,8 @@ class ShortsBlockerService : AccessibilityService(),
 
     private lateinit var prefs: BlockerPrefs
     private lateinit var overlayController: ShortsOverlayController
+    private lateinit var telegramPauseOverlay: TelegramPauseOverlayController
+    private val telegramPausePolicy = TelegramPausePolicy()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var lastAutoExitMs: Long = 0L
@@ -30,11 +32,13 @@ class ShortsBlockerService : AccessibilityService(),
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
                 overlayController.hide()
+                telegramPauseOverlay.hide()
+                telegramPausePolicy.onScreenOff()
             }
         }
     }
 
-    private val evaluateRunnable = Runnable { evaluateCurrentScreen() }
+    private val evaluateYouTubeRunnable = Runnable { evaluateYouTubeScreen() }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -46,6 +50,19 @@ class ShortsBlockerService : AccessibilityService(),
             prefs.incrementBlockedTap()
         }
 
+        telegramPauseOverlay = TelegramPauseOverlayController(
+            context = this,
+            onCloseTelegram = {
+                prefs.recordTelegramCanceled()
+                telegramPausePolicy.onUserCanceled()
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            },
+            onProceedTelegram = {
+                prefs.recordTelegramOpened()
+                telegramPausePolicy.onUserProceeded()
+            }
+        )
+
         if (!screenOffReceiverRegistered) {
             val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -56,36 +73,93 @@ class ShortsBlockerService : AccessibilityService(),
             screenOffReceiverRegistered = true
         }
 
-        scheduleEvaluation(delayMs = 50L)
+        scheduleYouTubeEvaluation(delayMs = 50L)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString()
 
-        // Ignore our own overlay window events.
+        // Ignore events originating from our own overlay windows.
         if (pkg == packageName) return
 
-        // Fast path: do zero traversal for non-YouTube apps, only hide overlay on window switches.
-        if (pkg != ShortsDetector.YOUTUBE_PACKAGE) {
+        val nowMs = SystemClock.elapsedRealtime()
+
+        // 1. Telegram mindful pause handling
+        if (TelegramPausePolicy.isTelegramPackage(pkg)) {
+            mainHandler.removeCallbacks(evaluateYouTubeRunnable)
+            if (::overlayController.isInitialized) overlayController.hide()
+
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                 event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
             ) {
-                if (!isYouTubeTopInteractiveApp()) {
-                    mainHandler.removeCallbacks(evaluateRunnable)
-                    overlayController.hide()
-                }
+                handleTelegramForegroundEvent(event, nowMs)
             }
             return
         }
 
-        // YouTube event: evaluate right away (debounced) + follow-up check for async UI inflation.
-        scheduleEvaluation(delayMs = 0L)
+        // 2. YouTube Shorts blocking handling
+        if (pkg == ShortsDetector.YOUTUBE_PACKAGE) {
+            if (::telegramPauseOverlay.isInitialized && telegramPauseOverlay.isShowing) {
+                telegramPauseOverlay.hide()
+            }
+            telegramPausePolicy.onLeftTelegram(nowMs)
+
+            scheduleYouTubeEvaluation(delayMs = 0L)
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
+            ) {
+                mainHandler.postDelayed(evaluateYouTubeRunnable, 180L)
+                mainHandler.postDelayed(evaluateYouTubeRunnable, 400L)
+            }
+            return
+        }
+
+        // 3. Any other app: zero traversal on content events; only update foreground state on window changes.
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
+            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
         ) {
-            mainHandler.postDelayed(evaluateRunnable, 180L)
-            mainHandler.postDelayed(evaluateRunnable, 400L)
+            val topAppPkg = getTopInteractiveAppPackage()
+            if (topAppPkg != ShortsDetector.YOUTUBE_PACKAGE) {
+                mainHandler.removeCallbacks(evaluateYouTubeRunnable)
+                if (::overlayController.isInitialized) overlayController.hide()
+            }
+            if (!TelegramPausePolicy.isTelegramPackage(topAppPkg)) {
+                if (::telegramPauseOverlay.isInitialized && telegramPauseOverlay.isShowing) {
+                    telegramPauseOverlay.hide()
+                }
+                telegramPausePolicy.onLeftTelegram(nowMs)
+            }
+        }
+    }
+
+    private fun handleTelegramForegroundEvent(event: AccessibilityEvent, nowMs: Long) {
+        if (!::telegramPauseOverlay.isInitialized) return
+
+        if (!prefs.telegramPauseEnabled) {
+            telegramPauseOverlay.hide()
+            return
+        }
+
+        // Ignore background notifications/toasts if Telegram is not actually the foreground app.
+        val topAppPkg = getTopInteractiveAppPackage()
+        if (!TelegramPausePolicy.isTelegramPackage(topAppPkg)) return
+
+        val isCall = TelegramPausePolicy.isCallActivityClass(event.className)
+        if (isCall) {
+            telegramPauseOverlay.hide()
+            telegramPausePolicy.onTelegramForeground(nowMs, isCallScreen = true)
+            return
+        }
+
+        val shouldPause = telegramPausePolicy.onTelegramForeground(nowMs, isCallScreen = false)
+        if (shouldPause && !telegramPauseOverlay.isShowing) {
+            val todayAttempts = prefs.recordTelegramAttempt()
+            telegramPauseOverlay.show(
+                delaySeconds = prefs.telegramDelaySeconds,
+                todayAttempts = todayAttempts,
+                todayCanceled = prefs.telegramTodayCanceled
+            )
         }
     }
 
@@ -94,7 +168,7 @@ class ShortsBlockerService : AccessibilityService(),
         if (::overlayController.isInitialized) {
             overlayController.resetCalibration()
             overlayController.refreshThemeStyle(prefs.overlayStyle)
-            scheduleEvaluation(delayMs = 120L)
+            scheduleYouTubeEvaluation(delayMs = 120L)
         }
     }
 
@@ -107,7 +181,13 @@ class ShortsBlockerService : AccessibilityService(),
                 if (!prefs.overlayEnabled && ::overlayController.isInitialized) {
                     overlayController.hide()
                 }
-                scheduleEvaluation(delayMs = 50L)
+                scheduleYouTubeEvaluation(delayMs = 50L)
+            }
+
+            BlockerPrefs.KEY_TG_PAUSE_ENABLED -> {
+                if (!prefs.telegramPauseEnabled && ::telegramPauseOverlay.isInitialized) {
+                    telegramPauseOverlay.hide()
+                }
             }
         }
     }
@@ -115,6 +195,9 @@ class ShortsBlockerService : AccessibilityService(),
     override fun onInterrupt() {
         if (::overlayController.isInitialized) {
             overlayController.hide()
+        }
+        if (::telegramPauseOverlay.isInitialized) {
+            telegramPauseOverlay.hide()
         }
     }
 
@@ -127,6 +210,9 @@ class ShortsBlockerService : AccessibilityService(),
         if (::overlayController.isInitialized) {
             overlayController.hide()
         }
+        if (::telegramPauseOverlay.isInitialized) {
+            telegramPauseOverlay.hide()
+        }
         if (screenOffReceiverRegistered) {
             try {
                 unregisterReceiver(screenOffReceiver)
@@ -138,19 +224,21 @@ class ShortsBlockerService : AccessibilityService(),
         super.onDestroy()
     }
 
-    private fun scheduleEvaluation(delayMs: Long) {
-        mainHandler.removeCallbacks(evaluateRunnable)
+    private fun scheduleYouTubeEvaluation(delayMs: Long) {
+        mainHandler.removeCallbacks(evaluateYouTubeRunnable)
         if (delayMs <= 0L) {
-            mainHandler.post(evaluateRunnable)
+            mainHandler.post(evaluateYouTubeRunnable)
         } else {
-            mainHandler.postDelayed(evaluateRunnable, delayMs)
+            mainHandler.postDelayed(evaluateYouTubeRunnable, delayMs)
         }
     }
 
-    private fun evaluateCurrentScreen() {
+    private fun evaluateYouTubeScreen() {
         if (!::overlayController.isInitialized) return
 
-        if (!isYouTubeTopInteractiveApp() || isImeOrOverlayWindowBlocking()) {
+        if (getTopInteractiveAppPackage() != ShortsDetector.YOUTUBE_PACKAGE ||
+            isImeOrOverlayWindowBlocking()
+        ) {
             overlayController.hide()
             return
         }
@@ -213,19 +301,18 @@ class ShortsBlockerService : AccessibilityService(),
         }
     }
 
-    private fun isYouTubeTopInteractiveApp(): Boolean {
+    private fun getTopInteractiveAppPackage(): String? {
         val currentWindows = windows
         if (currentWindows.isNullOrEmpty()) {
-            return rootInActiveWindow?.packageName?.toString() == ShortsDetector.YOUTUBE_PACKAGE
+            return rootInActiveWindow?.packageName?.toString()
         }
 
         val topAppWindow = currentWindows
             .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
             .maxByOrNull { it.layer }
-            ?: return false
+            ?: return null
 
-        val topPkg = topAppWindow.root?.packageName?.toString()
-        return topPkg == ShortsDetector.YOUTUBE_PACKAGE
+        return topAppWindow.root?.packageName?.toString()
     }
 
     private fun isImeOrOverlayWindowBlocking(): Boolean {

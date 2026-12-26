@@ -62,6 +62,34 @@ class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceCh
             }
         }
 
+        binding.btnOpenTelegram.setOnClickListener {
+            val tgIntent = TelegramPausePolicy.TELEGRAM_PACKAGES
+                .firstNotNullOfOrNull { packageManager.getLaunchIntentForPackage(it) }
+            if (tgIntent != null) {
+                startActivity(tgIntent)
+            } else {
+                Toast.makeText(this, R.string.telegram_not_installed, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // Telegram mindful pause controls
+        binding.switchTelegramPause.setOnCheckedChangeListener { _, isChecked ->
+            prefs.telegramPauseEnabled = isChecked
+            updateTelegramControlsEnabled(isChecked)
+        }
+
+        binding.radioGroupTgDelay.setOnCheckedChangeListener { _, checkedId ->
+            val delaySec = when (checkedId) {
+                R.id.radioTgDelay5 -> 5
+                R.id.radioTgDelay7 -> 7
+                R.id.radioTgDelay10 -> 10
+                R.id.radioTgDelay15 -> 15
+                else -> BlockerPrefs.DEFAULT_TG_DELAY_SECONDS
+            }
+            prefs.telegramDelaySeconds = delaySec
+        }
+
+        // YouTube Shorts controls
         binding.switchOverlay.setOnCheckedChangeListener { _, isChecked ->
             prefs.overlayEnabled = isChecked
             updateOverlayControlsEnabled(isChecked)
@@ -103,7 +131,7 @@ class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceCh
                 if (active) R.color.status_active_text else R.color.status_inactive_text
             )
         )
-        binding.tvStatusBadge.background.setTint(
+        binding.tvStatusBadge.background.mutate().setTint(
             ContextCompat.getColor(
                 this,
                 if (active) R.color.status_active_bg else R.color.status_inactive_bg
@@ -114,6 +142,22 @@ class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceCh
             if (active) R.string.status_hint_active else R.string.status_hint_inactive
         )
 
+        // Telegram controls state
+        binding.switchTelegramPause.isChecked = prefs.telegramPauseEnabled
+        updateTelegramControlsEnabled(prefs.telegramPauseEnabled)
+
+        val tgDelayId = when (prefs.telegramDelaySeconds) {
+            5 -> R.id.radioTgDelay5
+            7 -> R.id.radioTgDelay7
+            10 -> R.id.radioTgDelay10
+            15 -> R.id.radioTgDelay15
+            else -> R.id.radioTgDelay7
+        }
+        if (binding.radioGroupTgDelay.checkedRadioButtonId != tgDelayId) {
+            binding.radioGroupTgDelay.check(tgDelayId)
+        }
+
+        // YouTube controls state
         binding.switchOverlay.isChecked = prefs.overlayEnabled
         binding.switchAutoExit.isChecked = prefs.autoExitEnabled
         binding.switchHaptic.isChecked = prefs.hapticFeedbackEnabled
@@ -131,6 +175,13 @@ class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceCh
         refreshStats()
     }
 
+    private fun updateTelegramControlsEnabled(enabled: Boolean) {
+        binding.radioTgDelay5.isEnabled = enabled
+        binding.radioTgDelay7.isEnabled = enabled
+        binding.radioTgDelay10.isEnabled = enabled
+        binding.radioTgDelay15.isEnabled = enabled
+    }
+
     private fun updateOverlayControlsEnabled(enabled: Boolean) {
         binding.radioStyleSolid.isEnabled = enabled
         binding.radioStyleBadge.isEnabled = enabled
@@ -139,6 +190,8 @@ class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceCh
     }
 
     private fun refreshStats() {
+        binding.tvTgAttempts.text = prefs.telegramTodayAttempts.toString()
+        binding.tvTgCanceled.text = prefs.telegramTodayCanceled.toString()
         binding.tvTapCount.text = prefs.blockedTapCount.toString()
         binding.tvOpenCount.text = prefs.blockedOpenCount.toString()
 

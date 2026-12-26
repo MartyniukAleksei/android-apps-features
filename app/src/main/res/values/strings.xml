@@ -1,25 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NoShorts</string>
-    <string name="service_label">NoShorts — блок кнопки Shorts</string>
-    <string name="accessibility_service_description">Скрывает и блокирует кнопку YouTube Shorts в нижней панели навигации и автоматически закрывает экран Shorts. Работает полностью офлайн без доступа в интернет.</string>
+    <string name="service_label">NoShorts — YouTube &amp; Telegram</string>
+    <string name="accessibility_service_description">Скрывает и блокирует кнопку YouTube Shorts в нижней панели, закрывает экран Shorts и добавляет паузу перед открытием Telegram. Работает полностью офлайн без доступа в интернет.</string>
 
-    <string name="title_main">NoShorts для YouTube</string>
-    <string name="subtitle_main">Официальный YouTube + Premium без кнопки Shorts</string>
+    <string name="title_main">NoShorts</string>
+    <string name="subtitle_main">YouTube без Shorts + осознанный вход в Telegram</string>
 
     <string name="status_active">Сервис активен</string>
     <string name="status_inactive">Сервис выключен</string>
-    <string name="status_hint_active">Кнопка Shorts в YouTube заблокирована. Всё работает локально, без доступа в интернет.</string>
-    <string name="status_hint_inactive">Включите «NoShorts» в разделе «Спец. возможности» (Установленные приложения), чтобы заблокировать кнопку Shorts.</string>
+    <string name="status_hint_active">Блокировка YouTube Shorts и пауза для Telegram работают локально, без доступа в интернет.</string>
+    <string name="status_hint_inactive">Включите «NoShorts» в разделе «Спец. возможности» (Установленные приложения), чтобы активировать защиту.</string>
 
     <string name="btn_open_accessibility">Открыть Спец. возможности</string>
-    <string name="btn_open_youtube">Проверить в YouTube</string>
+    <string name="btn_open_youtube">YouTube</string>
+    <string name="btn_open_telegram">Telegram</string>
 
     <string name="android13_title">Android 13+ (если пишет «Ограниченная настройка»)</string>
     <string name="android13_hint">1. Сначала попробуйте включить сервис в Спец. возможностях (появится окно ограничения — нажмите ОК).\n2. Нажмите кнопку ниже → три точки ⋮ в правом верхнем углу → «Разрешить ограниченные настройки».\n3. Вернитесь в Спец. возможности и включите NoShorts.</string>
     <string name="btn_open_app_info">Открыть «О приложении»</string>
 
-    <string name="section_blocking">Режимы блокировки</string>
+    <string name="section_telegram">Telegram — пауза перед входом</string>
+    <string name="toggle_tg_pause">Показывать паузу при открытии Telegram</string>
+    <string name="tg_delay_label">Длительность паузы</string>
+    <string name="tg_delay_5">5 сек</string>
+    <string name="tg_delay_7">7 сек</string>
+    <string name="tg_delay_10">10 сек</string>
+    <string name="tg_delay_15">15 сек</string>
+    <string name="tg_pause_hint">Входящие звонки Telegram не блокируются. Пока вы внутри приложения, пауза не появляется повторно.</string>
+
+    <string name="tg_pause_title">Сделай глубокий вдох</string>
+    <string name="tg_pause_subtitle">Ты точно заходишь в Telegram по делу?</string>
+    <string name="tg_pause_stats_format">Сегодня попыток: %1$d · Отменено: %2$d</string>
+    <string name="tg_pause_btn_close">Закрыть Telegram</string>
+    <string name="tg_pause_btn_wait">Подожди %1$d сек…</string>
+    <string name="tg_pause_btn_proceed">Открыть Telegram</string>
+
+    <string name="section_blocking">YouTube Shorts</string>
     <string name="toggle_overlay">Блокировать кнопку Shorts внизу (оверлей)</string>
     <string name="toggle_auto_exit">Авто-выход из экрана Shorts</string>
     <string name="toggle_haptic">Лёгкий виброотклик при нажатии на заглушку</string>
@@ -30,11 +47,14 @@
     <string name="style_invisible">Невидимый слой (кнопка не нажимается)</string>
 
     <string name="section_stats">Статистика</string>
-    <string name="stat_taps">Заблокировано нажатий</string>
-    <string name="stat_opens">Закрыто экранов Shorts</string>
+    <string name="stat_taps">Нажатий на Shorts</string>
+    <string name="stat_opens">Закрыто Shorts</string>
+    <string name="stat_tg_attempts">Попыток TG сегодня</string>
+    <string name="stat_tg_canceled">Передумал зайти</string>
     <string name="btn_reset_stats">Сбросить</string>
-    <string name="last_rect_value">Последняя позиция кнопки: %1$s</string>
+    <string name="last_rect_value">Последняя позиция кнопки Shorts: %1$s</string>
     <string name="last_rect_none">Откройте YouTube, чтобы определить позицию кнопки</string>
 
     <string name="youtube_not_installed">Приложение YouTube не найдено</string>
+    <string name="telegram_not_installed">Приложение Telegram не найдено</string>
 </resources>
