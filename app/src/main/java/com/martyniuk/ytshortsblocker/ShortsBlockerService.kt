@@ -94,16 +94,21 @@ class ShortsBlockerService : AccessibilityService(),
                 event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
             ) {
                 handleTelegramForegroundEvent(event, nowMs)
+            } else {
+                telegramPausePolicy.onTelegramActivity()
             }
             return
         }
 
         // 2. YouTube Shorts blocking handling
         if (pkg == ShortsDetector.YOUTUBE_PACKAGE) {
-            if (::telegramPauseOverlay.isInitialized && telegramPauseOverlay.isShowing) {
-                telegramPauseOverlay.hide()
+            val topAppPkg = getTopInteractiveAppPackage()
+            if (TelegramPausePolicy.shouldTreatAsLeftTelegram(topAppPkg)) {
+                if (::telegramPauseOverlay.isInitialized && telegramPauseOverlay.isShowing) {
+                    telegramPauseOverlay.hide()
+                }
+                telegramPausePolicy.onLeftTelegram(nowMs)
             }
-            telegramPausePolicy.onLeftTelegram(nowMs)
 
             scheduleYouTubeEvaluation(delayMs = 0L)
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
@@ -124,7 +129,7 @@ class ShortsBlockerService : AccessibilityService(),
                 mainHandler.removeCallbacks(evaluateYouTubeRunnable)
                 if (::overlayController.isInitialized) overlayController.hide()
             }
-            if (!TelegramPausePolicy.isTelegramPackage(topAppPkg)) {
+            if (TelegramPausePolicy.shouldTreatAsLeftTelegram(topAppPkg)) {
                 if (::telegramPauseOverlay.isInitialized && telegramPauseOverlay.isShowing) {
                     telegramPauseOverlay.hide()
                 }
@@ -303,16 +308,17 @@ class ShortsBlockerService : AccessibilityService(),
 
     private fun getTopInteractiveAppPackage(): String? {
         val currentWindows = windows
-        if (currentWindows.isNullOrEmpty()) {
-            return rootInActiveWindow?.packageName?.toString()
+        if (!currentWindows.isNullOrEmpty()) {
+            val topAppPkg = currentWindows
+                .asSequence()
+                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .sortedByDescending { it.layer }
+                .mapNotNull { it.root?.packageName?.toString() }
+                .firstOrNull { it != packageName }
+            if (topAppPkg != null) return topAppPkg
         }
 
-        val topAppWindow = currentWindows
-            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-            .maxByOrNull { it.layer }
-            ?: return null
-
-        return topAppWindow.root?.packageName?.toString()
+        return rootInActiveWindow?.packageName?.toString()?.takeIf { it != packageName }
     }
 
     private fun isImeOrOverlayWindowBlocking(): Boolean {

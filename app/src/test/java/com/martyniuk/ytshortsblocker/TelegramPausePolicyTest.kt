@@ -40,6 +40,33 @@ class TelegramPausePolicyTest {
     }
 
     @Test
+    fun ignoresNullAndTransientSystemWindowsDuringMediaViewer() {
+        assertFalse(TelegramPausePolicy.shouldTreatAsLeftTelegram(null))
+        assertFalse(TelegramPausePolicy.shouldTreatAsLeftTelegram(""))
+        assertFalse(TelegramPausePolicy.shouldTreatAsLeftTelegram("com.android.systemui"))
+        assertFalse(TelegramPausePolicy.shouldTreatAsLeftTelegram("android"))
+        assertFalse(TelegramPausePolicy.shouldTreatAsLeftTelegram("com.samsung.android.honeyboard"))
+        assertFalse(TelegramPausePolicy.shouldTreatAsLeftTelegram("org.telegram.messenger"))
+
+        // Real user apps and Launcher MUST count as leaving Telegram
+        assertTrue(TelegramPausePolicy.shouldTreatAsLeftTelegram("com.sec.android.app.launcher"))
+        assertTrue(TelegramPausePolicy.shouldTreatAsLeftTelegram("com.google.android.youtube"))
+        assertTrue(TelegramPausePolicy.shouldTreatAsLeftTelegram("com.android.chrome"))
+    }
+
+    @Test
+    fun telegramActivityRefreshesUnlockedSession() {
+        val policy = TelegramPausePolicy(leaveGraceMs = 15_000L)
+
+        assertTrue(policy.onTelegramForeground(nowMs = 1_000L, isCallScreen = false))
+        policy.onUserProceeded()
+
+        // Simulate a long in-app video (> 15s) followed by closing PhotoViewer back to chat
+        policy.onTelegramActivity()
+        assertFalse(policy.onTelegramForeground(nowMs = 60_000L, isCallScreen = false))
+    }
+
+    @Test
     fun noGraceWindowAfterCancel() {
         val policy = TelegramPausePolicy(leaveGraceMs = 15_000L)
 
