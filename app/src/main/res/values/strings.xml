@@ -1,33 +1,77 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NoShorts</string>
-    <string name="service_label">NoShorts — YouTube &amp; Telegram</string>
-    <string name="accessibility_service_description">Скрывает и блокирует кнопку YouTube Shorts в нижней панели, закрывает экран Shorts и добавляет паузу перед открытием Telegram. Работает полностью офлайн без доступа в интернет.</string>
+    <string name="service_label">NoShorts — YouTube, Telegram и Утро</string>
+    <string name="accessibility_service_description">Скрывает кнопку YouTube Shorts, добавляет паузу перед входом в Telegram, подхватывает будильник Samsung «Часы» для проверки через 5 минут и включает 30-минутный утренний режим без залипания. Работает полностью офлайн.</string>
 
     <string name="title_main">NoShorts</string>
-    <string name="subtitle_main">YouTube без Shorts + осознанный вход в Telegram</string>
+    <string name="subtitle_main">YouTube без Shorts · Telegram · Утренний подъём</string>
 
     <string name="status_active">Сервис активен</string>
     <string name="status_inactive">Сервис выключен</string>
-    <string name="status_hint_active">Блокировка YouTube Shorts и пауза для Telegram работают локально, без доступа в интернет.</string>
+    <string name="status_hint_active">Защита YouTube Shorts, пауза Telegram и перехват будильника работают локально без интернета.</string>
     <string name="status_hint_inactive">Включите «NoShorts» в разделе «Спец. возможности» (Установленные приложения), чтобы активировать защиту.</string>
 
     <string name="btn_open_accessibility">Открыть Спец. возможности</string>
     <string name="btn_open_youtube">YouTube</string>
     <string name="btn_open_telegram">Telegram</string>
 
+    <!-- Morning Routine Card -->
+    <string name="section_morning">Утренний подъём (Samsung «Часы»)</string>
+    <string name="toggle_morning_hook">Авто-подхват будильника Samsung «Часы»</string>
+    <string name="toggle_wakeup_check">Проверка пробуждения через 5 минут</string>
+    <string name="toggle_morning_focus">Анти-залипатор 30 мин (пауза 30 сек на TG, YT, Instagram, TikTok, Reddit, X)</string>
+    <string name="morning_status_idle">Ожидает срабатывание будильника в Samsung «Часы».</string>
+    <string name="morning_status_focus_active">Утренний анти-залипатор активен: осталось %1$d мин.</string>
+    <string name="morning_status_check_scheduled">Проверка пробуждения сработает в %1$s.</string>
+    <string name="morning_status_both_active">Анти-залипатор: осталось %1$d мин · Проверка в %2$s.</string>
+    <string name="btn_test_wakeup">Тест проверки (10 с)</string>
+    <string name="btn_cancel_wakeup">Отменить проверку</string>
+    <string name="btn_start_morning_focus">Включить 30 мин</string>
+    <string name="btn_stop_morning_focus">Выключить 30 мин</string>
+    <string name="btn_grant_notifications">Разрешить уведомления (для проверки)</string>
+    <string name="btn_grant_fullscreen">Разрешить показ поверх экрана блокировки</string>
+    <string name="toast_wakeup_test_scheduled">Проверка сработает через 10 сек — можно заблокировать экран!</string>
+    <string name="toast_wakeup_canceled">Проверка пробуждения отменена</string>
+    <string name="toast_morning_focus_started">Утренний анти-залипатор включён на 30 минут</string>
+    <string name="toast_morning_focus_stopped">Утренний анти-залипатор выключен</string>
+
+    <!-- Wake-Up Check Screen & Notification -->
+    <string name="wakeup_channel_name">Проверка пробуждения</string>
+    <string name="wakeup_channel_desc">Экран подтверждения через 5 минут после будильника</string>
+    <string name="wakeup_badge_gentle">ПРОВЕРКА ПРОБУЖДЕНИЯ</string>
+    <string name="wakeup_badge_alarm">ТРЕВОГА · НЕ ЗАСЫПАЙ</string>
+    <string name="wakeup_gentle_title">Ты точно не спишь?</string>
+    <string name="wakeup_gentle_subtitle">Нажми кнопку ниже в течение минуты, иначе включится громкий будильник.</string>
+    <string name="wakeup_alarm_title">ПОДЪЁМ!</string>
+    <string name="wakeup_alarm_subtitle">Прошло 60 секунд без подтверждения — вставай!</string>
+    <string name="wakeup_btn_awake">Я НЕ СПЛЮ!</string>
+    <string name="wakeup_btn_stop_alarm">Я ПРОСНУЛСЯ — ВЫКЛЮЧИТЬ</string>
+    <string name="wakeup_confirmed_toast">Отлично, доброе утро!</string>
+    <string name="wakeup_confirmed_with_focus">Отлично! Анти-залипатор активен ещё %1$d мин.</string>
+
+    <!-- Morning Pause Overlay -->
+    <string name="morning_pause_badge">УТРЕННИЙ РЕЖИМ · %1$s</string>
+    <string name="morning_pause_title">Доброе утро! Не залипай</string>
+    <string name="morning_pause_subtitle">Первые 30 минут после будильника — для тебя, а не для бесконечной ленты.</string>
+    <string name="morning_pause_remaining">Анти-залипатор: осталось %1$d мин</string>
+    <string name="pause_btn_close_app">Закрыть %1$s</string>
+    <string name="pause_btn_proceed_app">Открыть %1$s</string>
+
+    <!-- Android 13+ helper -->
     <string name="android13_title">Android 13+ (если пишет «Ограниченная настройка»)</string>
     <string name="android13_hint">1. Сначала попробуйте включить сервис в Спец. возможностях (появится окно ограничения — нажмите ОК).\n2. Нажмите кнопку ниже → три точки ⋮ в правом верхнем углу → «Разрешить ограниченные настройки».\n3. Вернитесь в Спец. возможности и включите NoShorts.</string>
     <string name="btn_open_app_info">Открыть «О приложении»</string>
 
+    <!-- Telegram Card -->
     <string name="section_telegram">Telegram — пауза перед входом</string>
     <string name="toggle_tg_pause">Показывать паузу при открытии Telegram</string>
-    <string name="tg_delay_label">Длительность паузы</string>
+    <string name="tg_delay_label">Длительность паузы (обычный режим)</string>
     <string name="tg_delay_5">5 сек</string>
     <string name="tg_delay_7">7 сек</string>
     <string name="tg_delay_10">10 сек</string>
     <string name="tg_delay_15">15 сек</string>
-    <string name="tg_pause_hint">Входящие звонки Telegram не блокируются. Пока вы внутри приложения, пауза не появляется повторно.</string>
+    <string name="tg_pause_hint">Входящие звонки Telegram не блокируются. В первые 30 минут после будильника пауза автоматически увеличивается до 30 сек.</string>
 
     <string name="tg_pause_title">Сделай глубокий вдох</string>
     <string name="tg_pause_subtitle">Ты точно заходишь в Telegram по делу?</string>
@@ -36,6 +80,7 @@
     <string name="tg_pause_btn_wait">Подожди %1$d сек…</string>
     <string name="tg_pause_btn_proceed">Открыть Telegram</string>
 
+    <!-- YouTube Card -->
     <string name="section_blocking">YouTube Shorts</string>
     <string name="toggle_overlay">Блокировать кнопку Shorts внизу (оверлей)</string>
     <string name="toggle_auto_exit">Авто-выход из экрана Shorts</string>
@@ -46,6 +91,7 @@
     <string name="style_badge">Заглушка с иконкой блокировки</string>
     <string name="style_invisible">Невидимый слой (кнопка не нажимается)</string>
 
+    <!-- Stats Card -->
     <string name="section_stats">Статистика</string>
     <string name="stat_taps">Нажатий на Shorts</string>
     <string name="stat_opens">Закрыто Shorts</string>

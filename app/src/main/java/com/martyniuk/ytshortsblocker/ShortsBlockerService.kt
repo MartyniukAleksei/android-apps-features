@@ -15,25 +15,48 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import java.lang.ref.WeakReference
 
 class ShortsBlockerService : AccessibilityService(),
     SharedPreferences.OnSharedPreferenceChangeListener {
 
     private lateinit var prefs: BlockerPrefs
     private lateinit var overlayController: ShortsOverlayController
-    private lateinit var telegramPauseOverlay: TelegramPauseOverlayController
-    private val telegramPausePolicy = TelegramPausePolicy()
+    private lateinit var pauseOverlay: TelegramPauseOverlayController
+    private val pauseManager = MultiAppPauseManager()
+    private val alarmDismissDetector = AlarmDismissDetector()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var lastAutoExitMs: Long = 0L
     private var screenOffReceiverRegistered = false
+    private var alarmReceiverRegistered = false
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
                 overlayController.hide()
-                telegramPauseOverlay.hide()
-                telegramPausePolicy.onScreenOff()
+                pauseOverlay.hide()
+                pauseManager.onScreenOff()
+            }
+        }
+    }
+
+    private val alarmBroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            if (!::prefs.isInitialized || !prefs.morningAlarmHookEnabled) return
+
+            val nowMs = SystemClock.elapsedRealtime()
+            when {
+                action in MorningRoutineRules.ALARM_STARTED_ACTIONS -> {
+                    alarmDismissDetector.onAlarmRingingDetected(nowMs)
+                }
+
+                action in MorningRoutineRules.ALARM_STOPPED_ACTIONS -> {
+                    if (alarmDismissDetector.onExplicitAlarmStopped(nowMs)) {
+                        triggerMorningRoutine()
+                    }
+                }
             }
         }
     }
@@ -43,6 +66,7 @@ class ShortsBlockerService : AccessibilityService(),
     override fun onServiceConnected() {
         super.onServiceConnected()
         isRunning = true
+        instanceRef = WeakReference(this)
         prefs = BlockerPrefs(this)
         prefs.prefs.registerOnSharedPreferenceChangeListener(this)
 
@@ -50,19 +74,31 @@ class ShortsBlockerService : AccessibilityService(),
             prefs.incrementBlockedTap()
         }
 
-        telegramPauseOverlay = TelegramPauseOverlayController(
+        pauseOverlay = TelegramPauseOverlayController(
             context = this,
-            onCloseTelegram = {
-                prefs.recordTelegramCanceled()
-                telegramPausePolicy.onUserCanceled()
+            onCloseApp = { pkg ->
+                if (TelegramPausePolicy.isTelegramPackage(pkg)) {
+                    prefs.recordTelegramCanceled()
+                }
+                pauseManager.onUserCanceled(pkg)
                 performGlobalAction(GLOBAL_ACTION_HOME)
             },
-            onProceedTelegram = {
-                prefs.recordTelegramOpened()
-                telegramPausePolicy.onUserProceeded()
+            onProceedApp = { pkg ->
+                if (TelegramPausePolicy.isTelegramPackage(pkg)) {
+                    prefs.recordTelegramOpened()
+                }
+                pauseManager.onUserProceeded(pkg)
+                if (pkg == ShortsDetector.YOUTUBE_PACKAGE) {
+                    scheduleYouTubeEvaluation(delayMs = 100L)
+                }
             }
         )
 
+        registerReceivers()
+        scheduleYouTubeEvaluation(delayMs = 50L)
+    }
+
+    private fun registerReceivers() {
         if (!screenOffReceiverRegistered) {
             val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -73,98 +109,193 @@ class ShortsBlockerService : AccessibilityService(),
             screenOffReceiverRegistered = true
         }
 
-        scheduleYouTubeEvaluation(delayMs = 50L)
+        if (!alarmReceiverRegistered) {
+            val alarmFilter = IntentFilter().apply {
+                for (action in MorningRoutineRules.ALARM_STARTED_ACTIONS) addAction(action)
+                for (action in MorningRoutineRules.ALARM_STOPPED_ACTIONS) addAction(action)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // External Samsung/Clock broadcasts require RECEIVER_EXPORTED on Android 13+.
+                registerReceiver(alarmBroadcastReceiver, alarmFilter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(alarmBroadcastReceiver, alarmFilter)
+            }
+            alarmReceiverRegistered = true
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString()
 
-        // Ignore events originating from our own overlay windows.
+        // Ignore events originating from our own app/overlay windows.
         if (pkg == packageName) return
 
         val nowMs = SystemClock.elapsedRealtime()
+        val isWindowEvent = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
 
-        // 1. Telegram mindful pause handling
-        if (TelegramPausePolicy.isTelegramPackage(pkg)) {
-            mainHandler.removeCallbacks(evaluateYouTubeRunnable)
-            if (::overlayController.isInitialized) overlayController.hide()
-
-            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-                event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        // 0. Samsung / Android Clock alarm ringing detection (backup signal for broadcasts)
+        if (MorningRoutineRules.isClockPackage(pkg)) {
+            if (prefs.morningAlarmHookEnabled &&
+                MorningRoutineRules.isAlarmRingingActivityClass(event.className)
             ) {
-                handleTelegramForegroundEvent(event, nowMs)
-            } else {
-                telegramPausePolicy.onTelegramActivity()
+                alarmDismissDetector.onAlarmRingingDetected(nowMs)
+            }
+            if (isWindowEvent) {
+                hideYouTubeOverlay()
             }
             return
         }
 
-        // 2. YouTube Shorts blocking handling
+        // Check if a ringing alarm just got dismissed when another window appears
+        if (isWindowEvent && prefs.morningAlarmHookEnabled) {
+            val topPkgForAlarm = getTopInteractiveAppPackage() ?: pkg
+            if (alarmDismissDetector.onForegroundChanged(topPkgForAlarm, nowMs)) {
+                triggerMorningRoutine()
+            }
+        }
+
+        // 1. YouTube handling (Morning Focus 30s pause + always-on Shorts button blocker)
         if (pkg == ShortsDetector.YOUTUBE_PACKAGE) {
             val topAppPkg = getTopInteractiveAppPackage()
-            if (TelegramPausePolicy.shouldTreatAsLeftTelegram(topAppPkg)) {
-                if (::telegramPauseOverlay.isInitialized && telegramPauseOverlay.isShowing) {
-                    telegramPauseOverlay.hide()
-                }
-                telegramPausePolicy.onLeftTelegram(nowMs)
+            if (topAppPkg == ShortsDetector.YOUTUBE_PACKAGE) {
+                pauseManager.onForegroundSwitchedTo(topAppPkg, nowMs)
             }
 
-            scheduleYouTubeEvaluation(delayMs = 0L)
-            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-                event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
-            ) {
-                mainHandler.postDelayed(evaluateYouTubeRunnable, 180L)
-                mainHandler.postDelayed(evaluateYouTubeRunnable, 400L)
+            if (isWindowEvent) {
+                handleGuardedAppForeground(ShortsDetector.YOUTUBE_PACKAGE, event, nowMs)
+            } else {
+                pauseManager.onAppActivity(ShortsDetector.YOUTUBE_PACKAGE)
+            }
+
+            if (!::pauseOverlay.isInitialized || !pauseOverlay.isShowing) {
+                scheduleYouTubeEvaluation(delayMs = 0L)
+                if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                    event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
+                ) {
+                    mainHandler.postDelayed(evaluateYouTubeRunnable, 180L)
+                    mainHandler.postDelayed(evaluateYouTubeRunnable, 400L)
+                }
+            }
+            return
+        }
+
+        // 2. Telegram & Morning-guarded social apps (Instagram, TikTok, Reddit, X, Facebook, Threads)
+        if (pkg != null && MorningRoutineRules.isMorningGuardedPackage(pkg)) {
+            hideYouTubeOverlay()
+
+            if (isWindowEvent) {
+                handleGuardedAppForeground(pkg, event, nowMs)
+            } else {
+                pauseManager.onAppActivity(pkg)
             }
             return
         }
 
         // 3. Any other app: zero traversal on content events; only update foreground state on window changes.
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
-        ) {
+        if (isWindowEvent) {
             val topAppPkg = getTopInteractiveAppPackage()
             if (topAppPkg != ShortsDetector.YOUTUBE_PACKAGE) {
-                mainHandler.removeCallbacks(evaluateYouTubeRunnable)
-                if (::overlayController.isInitialized) overlayController.hide()
+                hideYouTubeOverlay()
             }
-            if (TelegramPausePolicy.shouldTreatAsLeftTelegram(topAppPkg)) {
-                if (::telegramPauseOverlay.isInitialized && telegramPauseOverlay.isShowing) {
-                    telegramPauseOverlay.hide()
+            if (::pauseOverlay.isInitialized && pauseOverlay.isShowing) {
+                val activeOverlayPkg = pauseOverlay.activePackageName
+                if (activeOverlayPkg != null && topAppPkg != null && topAppPkg != activeOverlayPkg &&
+                    TelegramPausePolicy.shouldTreatAsLeftTelegram(topAppPkg)
+                ) {
+                    pauseOverlay.hide()
                 }
-                telegramPausePolicy.onLeftTelegram(nowMs)
             }
+            pauseManager.onForegroundSwitchedTo(topAppPkg, nowMs)
         }
     }
 
-    private fun handleTelegramForegroundEvent(event: AccessibilityEvent, nowMs: Long) {
-        if (!::telegramPauseOverlay.isInitialized) return
+    private fun handleGuardedAppForeground(
+        pkg: String,
+        event: AccessibilityEvent,
+        nowMs: Long
+    ) {
+        if (!::pauseOverlay.isInitialized) return
 
-        if (!prefs.telegramPauseEnabled) {
-            telegramPauseOverlay.hide()
-            return
-        }
-
-        // Ignore background notifications/toasts if Telegram is not actually the foreground app.
         val topAppPkg = getTopInteractiveAppPackage()
-        if (!TelegramPausePolicy.isTelegramPackage(topAppPkg)) return
+        if (topAppPkg != pkg) return
 
-        val isCall = TelegramPausePolicy.isCallActivityClass(event.className)
-        if (isCall) {
-            telegramPauseOverlay.hide()
-            telegramPausePolicy.onTelegramForeground(nowMs, isCallScreen = true)
+        pauseManager.onForegroundSwitchedTo(topAppPkg, nowMs)
+
+        val isTelegram = TelegramPausePolicy.isTelegramPackage(pkg)
+        val morningActive = prefs.isMorningFocusActive()
+
+        // Decide whether this app should currently trigger a mindful pause.
+        val shouldGuardNow = when {
+            morningActive -> true
+            isTelegram && prefs.telegramPauseEnabled -> true
+            else -> false
+        }
+
+        if (!shouldGuardNow) {
+            if (pauseOverlay.activePackageName == pkg) {
+                pauseOverlay.hide()
+            }
             return
         }
 
-        val shouldPause = telegramPausePolicy.onTelegramForeground(nowMs, isCallScreen = false)
-        if (shouldPause && !telegramPauseOverlay.isShowing) {
-            val todayAttempts = prefs.recordTelegramAttempt()
-            telegramPauseOverlay.show(
-                delaySeconds = prefs.telegramDelaySeconds,
-                todayAttempts = todayAttempts,
-                todayCanceled = prefs.telegramTodayCanceled
+        // Never block incoming Telegram voice/video calls (even during Morning Focus).
+        val isCall = isTelegram && TelegramPausePolicy.isCallActivityClass(event.className)
+        if (isCall) {
+            pauseOverlay.hide()
+            pauseManager.onAppForeground(pkg, nowMs, isCallScreen = true)
+            return
+        }
+
+        val shouldPause = pauseManager.onAppForeground(pkg, nowMs, isCallScreen = false)
+        if (shouldPause && (!pauseOverlay.isShowing || pauseOverlay.activePackageName != pkg)) {
+            if (pkg == ShortsDetector.YOUTUBE_PACKAGE) {
+                hideYouTubeOverlay()
+            }
+
+            val delaySeconds = if (morningActive) {
+                BlockerPrefs.MORNING_FOCUS_PAUSE_SECONDS
+            } else {
+                prefs.telegramDelaySeconds
+            }
+
+            val todayAttempts = if (isTelegram) prefs.recordTelegramAttempt() else 0
+            val todayCanceled = if (isTelegram) prefs.telegramTodayCanceled else 0
+
+            pauseOverlay.show(
+                PauseOverlayConfig(
+                    packageName = pkg,
+                    appDisplayName = MorningRoutineRules.displayNameForPackage(pkg),
+                    delaySeconds = delaySeconds,
+                    isMorningMode = morningActive,
+                    morningRemainingMinutes = prefs.morningFocusRemainingMinutes(),
+                    todayAttempts = todayAttempts,
+                    todayCanceled = todayCanceled
+                )
             )
+        }
+    }
+
+    private fun triggerMorningRoutine() {
+        val nowWallMs = System.currentTimeMillis()
+        prefs.lastAlarmDetectedAtMs = nowWallMs
+
+        if (prefs.morningFocusEnabled) {
+            prefs.activateMorningFocus(nowWallMs, BlockerPrefs.DEFAULT_MORNING_FOCUS_MINUTES)
+            // Reset unlocked sessions so opening any guarded app immediately applies the 30s morning pause.
+            pauseManager.onScreenOff()
+        }
+
+        if (prefs.wakeUpCheckEnabled) {
+            WakeUpCheckScheduler.scheduleInMinutes(this, BlockerPrefs.WAKEUP_CHECK_DELAY_MINUTES)
+        }
+    }
+
+    private fun hideYouTubeOverlay() {
+        mainHandler.removeCallbacks(evaluateYouTubeRunnable)
+        if (::overlayController.isInitialized) {
+            overlayController.hide()
         }
     }
 
@@ -189,42 +320,54 @@ class ShortsBlockerService : AccessibilityService(),
                 scheduleYouTubeEvaluation(delayMs = 50L)
             }
 
-            BlockerPrefs.KEY_TG_PAUSE_ENABLED -> {
-                if (!prefs.telegramPauseEnabled && ::telegramPauseOverlay.isInitialized) {
-                    telegramPauseOverlay.hide()
+            BlockerPrefs.KEY_TG_PAUSE_ENABLED,
+            BlockerPrefs.KEY_MORNING_FOCUS_ENABLED,
+            BlockerPrefs.KEY_MORNING_FOCUS_UNTIL_MS -> {
+                if (::pauseOverlay.isInitialized && pauseOverlay.isShowing) {
+                    val activePkg = pauseOverlay.activePackageName
+                    val stillGuarded = prefs.isMorningFocusActive() ||
+                        (TelegramPausePolicy.isTelegramPackage(activePkg) && prefs.telegramPauseEnabled)
+                    if (!stillGuarded) {
+                        pauseOverlay.hide()
+                    }
+                }
+                if (key == BlockerPrefs.KEY_MORNING_FOCUS_UNTIL_MS && prefs.isMorningFocusActive()) {
+                    // Freshly activated Morning Focus -> require 30s pause on next guarded app open.
+                    pauseManager.onScreenOff()
                 }
             }
         }
     }
 
     override fun onInterrupt() {
-        if (::overlayController.isInitialized) {
-            overlayController.hide()
-        }
-        if (::telegramPauseOverlay.isInitialized) {
-            telegramPauseOverlay.hide()
-        }
+        if (::overlayController.isInitialized) overlayController.hide()
+        if (::pauseOverlay.isInitialized) pauseOverlay.hide()
     }
 
     override fun onDestroy() {
         isRunning = false
+        instanceRef = null
         mainHandler.removeCallbacksAndMessages(null)
         if (::prefs.isInitialized) {
             prefs.prefs.unregisterOnSharedPreferenceChangeListener(this)
         }
-        if (::overlayController.isInitialized) {
-            overlayController.hide()
-        }
-        if (::telegramPauseOverlay.isInitialized) {
-            telegramPauseOverlay.hide()
-        }
+        if (::overlayController.isInitialized) overlayController.hide()
+        if (::pauseOverlay.isInitialized) pauseOverlay.hide()
         if (screenOffReceiverRegistered) {
             try {
                 unregisterReceiver(screenOffReceiver)
             } catch (_: Exception) {
-                // Ignore if already unregistered
+                // Ignore
             }
             screenOffReceiverRegistered = false
+        }
+        if (alarmReceiverRegistered) {
+            try {
+                unregisterReceiver(alarmBroadcastReceiver)
+            } catch (_: Exception) {
+                // Ignore
+            }
+            alarmReceiverRegistered = false
         }
         super.onDestroy()
     }
@@ -240,6 +383,10 @@ class ShortsBlockerService : AccessibilityService(),
 
     private fun evaluateYouTubeScreen() {
         if (!::overlayController.isInitialized) return
+        if (::pauseOverlay.isInitialized && pauseOverlay.isShowing) {
+            overlayController.hide()
+            return
+        }
 
         if (getTopInteractiveAppPackage() != ShortsDetector.YOUTUBE_PACKAGE ||
             isImeOrOverlayWindowBlocking()
@@ -294,7 +441,6 @@ class ShortsBlockerService : AccessibilityService(),
 
         prefs.incrementBlockedOpen()
 
-        // Prefer clicking the Home tab when we are on the Shorts tab so YouTube never exits to Launcher.
         val clickedHome = if (shortsTab?.isSelected == true && shortsTab.homeTabNode != null) {
             shortsTab.homeTabNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         } else {
@@ -336,7 +482,6 @@ class ShortsBlockerService : AccessibilityService(),
             }
         }
 
-        // If another application dialog/PIP/system shade sits above YouTube, hide the overlay.
         for (w in currentWindows) {
             if (w.type == AccessibilityWindowInfo.TYPE_SYSTEM && w.isFocused) {
                 return true
@@ -368,5 +513,18 @@ class ShortsBlockerService : AccessibilityService(),
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        @Volatile
+        private var instanceRef: WeakReference<ShortsBlockerService>? = null
+
+        fun launchActivityIfRunning(intent: Intent): Boolean {
+            val service = instanceRef?.get() ?: return false
+            return try {
+                service.startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 }

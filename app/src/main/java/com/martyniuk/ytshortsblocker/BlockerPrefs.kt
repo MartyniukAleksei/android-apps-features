@@ -82,6 +82,53 @@ class BlockerPrefs(context: Context) {
             return prefs.getInt(KEY_TG_TODAY_OPENED, 0)
         }
 
+    // --- Morning Routine (Samsung Clock Hook + 5-min Wake-Up Check + 30-min Anti-Doomscroll) ---
+
+    var morningAlarmHookEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MORNING_HOOK_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_MORNING_HOOK_ENABLED, value).apply()
+
+    var wakeUpCheckEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WAKEUP_CHECK_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_WAKEUP_CHECK_ENABLED, value).apply()
+
+    var morningFocusEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MORNING_FOCUS_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_MORNING_FOCUS_ENABLED, value).apply()
+
+    var morningFocusUntilMs: Long
+        get() = prefs.getLong(KEY_MORNING_FOCUS_UNTIL_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_MORNING_FOCUS_UNTIL_MS, value).apply()
+
+    var scheduledWakeUpCheckAtMs: Long
+        get() = prefs.getLong(KEY_WAKEUP_CHECK_AT_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_WAKEUP_CHECK_AT_MS, value).apply()
+
+    var lastAlarmDetectedAtMs: Long
+        get() = prefs.getLong(KEY_LAST_ALARM_DETECTED_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_ALARM_DETECTED_MS, value).apply()
+
+    fun isMorningFocusActive(nowWallMs: Long = System.currentTimeMillis()): Boolean {
+        return morningFocusEnabled && morningFocusUntilMs > nowWallMs
+    }
+
+    fun morningFocusRemainingMinutes(nowWallMs: Long = System.currentTimeMillis()): Int {
+        val remainingMs = morningFocusUntilMs - nowWallMs
+        if (!morningFocusEnabled || remainingMs <= 0L) return 0
+        return ((remainingMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+    }
+
+    fun activateMorningFocus(
+        nowWallMs: Long = System.currentTimeMillis(),
+        durationMinutes: Int = DEFAULT_MORNING_FOCUS_MINUTES
+    ) {
+        morningFocusUntilMs = nowWallMs + durationMinutes * 60_000L
+    }
+
+    fun clearMorningFocus() {
+        morningFocusUntilMs = 0L
+    }
+
     fun incrementBlockedTap() {
         blockedTapCount += 1
     }
@@ -141,6 +188,10 @@ class BlockerPrefs(context: Context) {
         const val MIN_TG_DELAY_SECONDS = 3
         const val MAX_TG_DELAY_SECONDS = 30
 
+        const val DEFAULT_MORNING_FOCUS_MINUTES = 30
+        const val MORNING_FOCUS_PAUSE_SECONDS = 30
+        const val WAKEUP_CHECK_DELAY_MINUTES = 5
+
         const val KEY_OVERLAY_ENABLED = "overlay_enabled"
         const val KEY_AUTO_EXIT_ENABLED = "auto_exit_enabled"
         const val KEY_HAPTIC_ENABLED = "haptic_enabled"
@@ -155,5 +206,12 @@ class BlockerPrefs(context: Context) {
         const val KEY_TG_TODAY_ATTEMPTS = "tg_today_attempts"
         const val KEY_TG_TODAY_CANCELED = "tg_today_canceled"
         const val KEY_TG_TODAY_OPENED = "tg_today_opened"
+
+        const val KEY_MORNING_HOOK_ENABLED = "morning_hook_enabled"
+        const val KEY_WAKEUP_CHECK_ENABLED = "wakeup_check_enabled"
+        const val KEY_MORNING_FOCUS_ENABLED = "morning_focus_enabled"
+        const val KEY_MORNING_FOCUS_UNTIL_MS = "morning_focus_until_ms"
+        const val KEY_WAKEUP_CHECK_AT_MS = "wakeup_check_at_ms"
+        const val KEY_LAST_ALARM_DETECTED_MS = "last_alarm_detected_ms"
     }
 }

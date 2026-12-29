@@ -4,6 +4,7 @@ import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.CountDownTimer
@@ -17,14 +18,25 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import kotlin.math.ceil
 
+data class PauseOverlayConfig(
+    val packageName: String,
+    val appDisplayName: String,
+    val delaySeconds: Int,
+    val isMorningMode: Boolean,
+    val morningRemainingMinutes: Int,
+    val todayAttempts: Int,
+    val todayCanceled: Int
+)
+
 /**
- * Full-screen mindful delay overlay shown when opening Telegram (inspired by one sec).
+ * Full-screen mindful delay overlay shown when opening Telegram (normal mode)
+ * or Telegram/YouTube/Social apps during the 30-minute Morning Focus mode.
  * Uses TYPE_ACCESSIBILITY_OVERLAY so no extra overlay permission is required.
  */
 class TelegramPauseOverlayController(
     private val context: Context,
-    private val onCloseTelegram: () -> Unit,
-    private val onProceedTelegram: () -> Unit
+    private val onCloseApp: (packageName: String) -> Unit,
+    private val onProceedApp: (packageName: String) -> Unit
 ) {
 
     private val windowManager =
@@ -37,19 +49,22 @@ class TelegramPauseOverlayController(
     var isShowing: Boolean = false
         private set
 
-    fun show(
-        delaySeconds: Int,
-        todayAttempts: Int,
-        todayCanceled: Int
-    ) {
-        if (isShowing) return
+    var activePackageName: String? = null
+        private set
+
+    fun show(config: PauseOverlayConfig) {
+        if (isShowing) {
+            if (activePackageName == config.packageName) return
+            hide()
+        }
 
         val themedContext = ContextThemeWrapper(context, R.style.Theme_YTShortsBlocker)
         val root = object : FrameLayout(themedContext) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    val pkg = activePackageName ?: config.packageName
                     hide()
-                    onCloseTelegram()
+                    onCloseApp(pkg)
                     return true
                 }
                 return super.dispatchKeyEvent(event)
@@ -59,31 +74,56 @@ class TelegramPauseOverlayController(
         val content = LayoutInflater.from(themedContext)
             .inflate(R.layout.overlay_telegram_pause, root, true)
 
+        val tvBadge = content.findViewById<TextView>(R.id.tvPauseAppBadge)
         val breathCircle = content.findViewById<View>(R.id.breathCircleContainer)
         val tvCountdown = content.findViewById<TextView>(R.id.tvCountdown)
+        val tvTitle = content.findViewById<TextView>(R.id.tvPauseTitle)
+        val tvSubtitle = content.findViewById<TextView>(R.id.tvPauseSubtitle)
         val tvStats = content.findViewById<TextView>(R.id.tvPauseStats)
         val btnClose = content.findViewById<TextView>(R.id.btnCloseTelegram)
         val btnProceed = content.findViewById<TextView>(R.id.btnProceedTelegram)
 
-        tvStats.text = context.getString(
-            R.string.tg_pause_stats_format,
-            todayAttempts,
-            todayCanceled
-        )
-        tvCountdown.text = delaySeconds.toString()
+        if (config.isMorningMode) {
+            tvBadge.text = context.getString(
+                R.string.morning_pause_badge,
+                config.appDisplayName.uppercase()
+            )
+            tvBadge.setTextColor(Color.parseColor("#FBBF24"))
+            tvTitle.text = context.getString(R.string.morning_pause_title)
+            tvSubtitle.text = context.getString(R.string.morning_pause_subtitle)
+            tvStats.text = context.getString(
+                R.string.morning_pause_remaining,
+                config.morningRemainingMinutes
+            )
+        } else {
+            tvBadge.text = config.appDisplayName.uppercase()
+            tvBadge.setTextColor(Color.parseColor("#7DD3FC"))
+            tvTitle.text = context.getString(R.string.tg_pause_title)
+            tvSubtitle.text = context.getString(R.string.tg_pause_subtitle)
+            tvStats.text = context.getString(
+                R.string.tg_pause_stats_format,
+                config.todayAttempts,
+                config.todayCanceled
+            )
+        }
+
+        btnClose.text = context.getString(R.string.pause_btn_close_app, config.appDisplayName)
+        tvCountdown.text = config.delaySeconds.toString()
         btnProceed.isEnabled = false
         btnProceed.alpha = 0.45f
-        btnProceed.text = context.getString(R.string.tg_pause_btn_wait, delaySeconds)
+        btnProceed.text = context.getString(R.string.tg_pause_btn_wait, config.delaySeconds)
 
         btnClose.setOnClickListener {
+            val pkg = activePackageName ?: config.packageName
             hide()
-            onCloseTelegram()
+            onCloseApp(pkg)
         }
 
         btnProceed.setOnClickListener {
             if (!btnProceed.isEnabled) return@setOnClickListener
+            val pkg = activePackageName ?: config.packageName
             hide()
-            onProceedTelegram()
+            onProceedApp(pkg)
         }
 
         val params = createLayoutParams()
@@ -93,10 +133,11 @@ class TelegramPauseOverlayController(
             windowManager.addView(root, params)
             overlayView = root
             isShowing = true
+            activePackageName = config.packageName
 
             root.animate().alpha(1f).setDuration(220L).start()
             startBreathingAnimation(breathCircle)
-            startCountdown(delaySeconds, tvCountdown, btnProceed)
+            startCountdown(config.delaySeconds, config.appDisplayName, tvCountdown, btnProceed)
         } catch (_: Exception) {
             hide()
         }
@@ -123,6 +164,7 @@ class TelegramPauseOverlayController(
             }
         }
         isShowing = false
+        activePackageName = null
     }
 
     private fun startBreathingAnimation(target: View) {
@@ -146,6 +188,7 @@ class TelegramPauseOverlayController(
 
     private fun startCountdown(
         delaySeconds: Int,
+        appDisplayName: String,
         tvCountdown: TextView,
         btnProceed: TextView
     ) {
@@ -161,7 +204,7 @@ class TelegramPauseOverlayController(
                 tvCountdown.text = "✓"
                 btnProceed.isEnabled = true
                 btnProceed.alpha = 1f
-                btnProceed.text = context.getString(R.string.tg_pause_btn_proceed)
+                btnProceed.text = context.getString(R.string.pause_btn_proceed_app, appDisplayName)
             }
         }.start()
     }
